@@ -185,6 +185,8 @@ These are in `weewx.conf`. Restart WeeWX after a change.
         [[extensions]]
             # where an extension is published, if Watcher does not know
             my-extension = github:owner/repository
+            # in a folder of something larger, which has versions of its own
+            another = github:owner/repository/folder
             other = zip:https://example.org/other.zip
         [[notes]]
             # shown instead of the command, so that you do not overwrite your own changes
@@ -227,12 +229,15 @@ To see what Watcher logged, on most systems:
   In a container such as Docker it says to use a newer image. Not yet tried on a Mac.
 - It finds where an extension is published from, in order: your `[[extensions]]`, the extension's own
   `UPDATE_SOURCE`, the list built into Watcher, and a GitHub link in its installer if there is only one.
-  The built-in list covers WeeWX and 95 extensions.
+  The built-in list covers WeeWX and 96 extensions.
 - Files copied into `bin/user` by hand are listed, as WeeWX has no record of them.
   Add those you know about to `ignore`, with or without `.py`.
 - Installers are read as text, never run.
 - The latest version is the highest release or tag on GitHub. If there are no releases, the version in
   the repository's `install.py` counts too. Test versions (beta, rc) are ignored, unless there is nothing else.
+- For an extension in a folder of a larger repository, the version is the one in that folder's `install.py`, as
+  of the repository's latest release. Without releases it looks at the highest tag, and without tags, or if the
+  folder is not there yet, at the newest code.
 - If it cannot find out, it says so rather than guessing. That includes authors who publish a new version
   but forget to raise the number in the installer, as WeeWX then records the old one.
 

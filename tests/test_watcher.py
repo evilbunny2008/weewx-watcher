@@ -75,6 +75,28 @@ def test_the_latest_comes_from_releases_tags_or_the_installer():
     assert u.latest(r, web({}))['version'] is None
 
 
+def test_an_extension_in_a_folder_of_something_larger():
+    source, page = 'github:a/b/tools/weewx', 'https://github.com/a/b/tree/%s/tools/weewx'
+    raw, rel = RAW + 'a/b/%s/tools/weewx/install.py', GH + 'a/b/releases/latest'
+    p = {rel: {'tag_name': '4.2.5'}, TAGS: refs('test-424-1', '4.2.5', '4.2.6-beta.3'),
+         GH + 'a/b/releases?per_page=100&page=1': [{'tag_name': '4.2.5', 'body': 'security'}],
+         raw % '4.2.5': b'X(version="1.0.1")', raw % 'HEAD': b'X(version="1.0.2")'}
+    # as it was released, not what is being worked on
+    assert u.latest(source, web(p)) == {'version': '1.0.1', 'page': page % '4.2.5', 'archive': None}
+    ahead, now, old = u.check([item(source=source, version=v) for v in ('1.0.2', '1.0.1', '1.0.0')], web(p))
+    assert ahead['state'] == now['state'] == u.CURRENT and old['state'] == u.UPDATE and not old.get('security')
+    # tags only, then neither, then a folder newer than the release
+    tags = {TAGS: refs('v3', '4.0-beta.1'), raw % 'v3': b'X(version="0.9")', raw % 'HEAD': b'X(version="1.0.2")'}
+    assert u.latest(source, web(tags))['version'] == '0.9'
+    head = {raw % 'HEAD': b'X(version="1.0.2")'}
+    for more in {}, {rel: {'tag_name': '1'}}, {rel: {'tag_name': 'v2;reboot'}}:
+        assert u.latest(source, web(dict(head, **more))) == {'version': '1.0.2', 'page': page % 'HEAD', 'archive': None}
+    assert u.latest('github:a/b/gone', web(p))['version'] is None
+    for bad in 'github:a/b/../c', 'github:a/b/', 'github:a/b/x y':
+        with pytest.raises(ValueError):
+            u.latest(bad, web(p))
+
+
 @pytest.mark.parametrize('release', [
     {'tag_name': 'v2;reboot'}, {'tag_name': 'v2$(id)'}, {'tag_name': 'v2'},
     {'tag_name': 'v2', 'assets': [{'browser_download_url': 'https://evil.example/b.zip'}]},
@@ -571,7 +593,7 @@ def test_an_installer_that_gives_its_details_as_a_dictionary():
 
 def test_the_built_in_list_is_well_formed():
     assert all(k == k.lower() for k in u.KNOWN)
-    assert all(s is None or re.fullmatch(r'github:[\w.-]+/[\w.-]+|zip:https://\S+', s) for s, _ in u.KNOWN.values())
+    assert all(s is None or re.fullmatch(r'github:[\w.-]+(/[\w.-]+)+|zip:https://\S+', s) for s, _ in u.KNOWN.values())
 
 
 # ---- somebody else's text -----------------------------------------------------

@@ -123,6 +123,7 @@ KNOWN = {
     'svg2png': ('github:roe-dl/weewx-svg2png', None),
     'twitter': ('github:matthewwall/weewx-twitter', None),
     'uradmon': ('github:glennmckechnie/weewx-uradmon', None),
+    'uwn': ('github:franzenhof/universal-weather-node/tools/weewx', None),
     'vantagenext': ('github:chaunceygardiner/weewx-vantagenext', None),
     'vedirect': ('github:matthewwall/weewx-vedirect', None),
     'wcloud': ('github:matthewwall/weewx-wcloud', None),
@@ -462,6 +463,21 @@ def latest(source, get=fetch):
             if any(re.fullmatch(r'([^/]+/)?install\.py', i.filename) for i in files):
                 out['archive'] = where
         return out
+    folder = re.fullmatch(r'([\w.-]+/[\w.-]+)/([\w.-]+(?:/[\w.-]+)*)', where)
+    if kind == 'github' and folder and '..' not in where:
+        # part of something larger: its releases and tags are numbered for the whole, so
+        # they only say where to look, which is not at what has yet to be released
+        repo, path = folder.groups()
+        at = json.loads(_maybe(get, 'https://api.github.com/repos/%s/releases/latest' % repo) or b'{}').get('tag_name')
+        if not at:
+            refs = _maybe(get, 'https://github.com/%s.git/info/refs?service=git-upload-pack' % repo) or b''
+            at = newest(re.findall(r'refs/tags/([^\s^\0]+)', refs.decode('utf-8', 'replace')))
+        for at in [at] * bool(re.fullmatch(r'[\w.+-]{1,60}', at or '', re.A)) + ['HEAD']:
+            text = _maybe(get, 'https://raw.githubusercontent.com/%s/%s/%s/install.py' % (repo, at, path))
+            if text is not None:
+                break
+        return {'version': plain(read_source((text or b'').decode('utf-8', 'replace'))[1]),
+                'page': 'https://github.com/%s/tree/%s/%s' % (repo, at, path), 'archive': None}
     raise ValueError('source not understood')
 
 
@@ -617,7 +633,7 @@ def check(items, get=fetch):
                     i['latest'], got['installer'])
             else:
                 i['state'] = UPDATE if is_newer(i['latest'], i['version']) else CURRENT
-                if i['state'] == UPDATE and i['source'].startswith('github:'):
+                if i['state'] == UPDATE and re.fullmatch('github:[^/]+/[^/]+', i['source']):
                     try:
                         i['gist'], i['security'] = news(i['source'], i['version'], i['latest'], get)
                     except Exception:       # the update itself is told, and this looked at again
