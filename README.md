@@ -145,8 +145,8 @@ These are in `weewx.conf`. Restart WeeWX after a change.
         interval_days = 7
         # one reminder about an update you left, 0 for none
         remind_days = 30
-        # extensions to leave out
-        ignore = name, another name
+        # extensions to leave out, and files copied in by hand
+        ignore = name, another name, my_file.py
         [[errors]]
             enable = false
             # how often within a day before you are told
@@ -205,6 +205,7 @@ To see what Watcher logged, on most systems:
   `UPDATE_SOURCE`, the list built into Watcher, and a GitHub link in its installer if there is only one.
   The built-in list covers WeeWX and 95 extensions.
 - Files copied into `bin/user` by hand are listed, as WeeWX has no record of them.
+  Add those you know about to `ignore`, with or without `.py`.
 - Installers are read as text, never run.
 - The latest version is the highest release or tag on GitHub. If there are no releases, the version in
   the repository's `install.py` counts too. Test versions (beta, rc) are ignored, unless there is nothing else.

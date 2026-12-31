@@ -239,6 +239,15 @@ def test_files_copied_in_by_hand_are_mentioned(station):
     assert not any(l.startswith('Copied') for l in u.report(u.Checker(conf, user, '5.6.0', web(pages())).look()))
 
 
+@pytest.mark.parametrize('ignore', ['radiationhours', 'radiationhours.py', ['RadiationHours.py', 'other']])
+def test_a_file_copied_in_by_hand_can_be_ignored(station, ignore):
+    user, conf = station
+    for name in ('radiationhours', 'alltime'):
+        open(os.path.join(user, name + '.py'), 'w').close()
+    conf['Watcher'] = {'ignore': ignore}
+    assert [i['name'] for i in u.installed(user, conf) if i.get('loose')] == ['alltime.py']
+
+
 def test_the_owner_can_add_a_source_and_ignore(station):
     user, conf = station
     conf['Watcher'] = {'ignore': ['Mine', 'windy'], 'extensions': {'rtcr': 'github:x/rtcr'}, 'notes': {'Rtcr': ['mine', 'be careful']}}

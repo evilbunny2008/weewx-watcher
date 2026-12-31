@@ -335,7 +335,7 @@ def installed(user_dir, config):
     loose = sorted(f[:-3] for f in os.listdir(user_dir) if f.endswith('.py') and f[:-3] not in claimed
                    and not f.lower().startswith(stems)) if os.path.isdir(user_dir) else []
     for name in loose:
-        if name.lower() not in ignore:
+        if not {name.lower(), name.lower() + '.py'} & ignore:      # it is shown with .py, so take either
             out.append({'name': name + '.py', 'version': None, 'source': extra.get(name.lower()), 'loose': True, 'by_hand': True, 'about': None,
                         'used': in_use(config, {name}, set()), 'note': notes.get(name.lower())})
             if out[-1]['source']:
