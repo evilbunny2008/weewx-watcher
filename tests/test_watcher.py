@@ -8,6 +8,7 @@ import sqlite3
 import sys
 import urllib.error
 import urllib.parse
+import urllib.request
 import zipfile
 
 import pytest
@@ -850,6 +851,64 @@ def test_a_redirect_is_not_a_delivery():
             u.send_webhook({'url': 'http://127.0.0.1:%d/' % s.server_port}, UPDATE, u.fetch)
     finally:
         s.shutdown()
+
+
+def github(answers):
+    """A pretend GitHub that notes the token it was asked with."""
+    def get(url, data=None, headers=None):
+        token = (headers or {}).get('Authorization')
+        get.asked.append((url, token))
+        code = answers.get(token, 200)
+        if code != 200:
+            raise urllib.error.HTTPError(url, code, 'no', {}, None)
+        return b'{"resources": {"core": {"limit": 5000}}}'
+    get.asked = []
+    return get
+
+
+def test_the_token_goes_to_the_api_only():
+    web = github({})
+    get = u.with_token('abc', web)
+    get(GH + 'a/b/releases/latest'), get(RAW + 'a/b/HEAD/install.py'), get(TAGS), get('https://api.github.com.example.org/')
+    assert [t for _, t in web.asked] == ['Bearer abc', None, None, None]
+
+
+@pytest.mark.parametrize('code, tries', [(401, 1), (403, 2)])
+def test_it_goes_on_without_a_refused_token(code, tries, caplog):
+    web = github({'Bearer old': code})
+    get = u.with_token('old', web)
+    assert get(GH + 'a/b') and get(GH + 'c/d')
+    assert [t for _, t in web.asked].count('Bearer old') == tries and [t for _, t in web.asked].count(None) == 2
+    assert caplog.text.count('refused the token') == (code == 401) and 'old' not in caplog.text
+
+
+def test_a_missing_page_is_not_asked_for_twice():
+    web = github({'Bearer abc': 404})
+    assert u._maybe(u.with_token('abc', web), GH + 'a/b') is None and len(web.asked) == 1
+
+
+@pytest.mark.parametrize('to, kept', [('https://api.github.com/repositories/1', True), ('https://example.org/', False),
+                                      ('http://api.github.com/x', False)])
+def test_a_redirect_keeps_the_token_within_the_api(to, kept):
+    req = urllib.request.Request(GH + 'a/b', headers={'Authorization': 'Bearer abc'})
+    assert u.KeepToken().redirect_request(req, None, 301, 'moved', {}, to).has_header('Authorization') is kept
+
+
+def test_setup_github(station, monkeypatch, capsys):
+    user, conf = station
+    web = github({'Bearer bad': 401})
+    c = u.Checker(conf, user, '5.6.0', web)
+    for wrong in 'bad', '', 'two words':
+        monkeypatch.setattr(u.getpass, 'getpass', lambda _: wrong)
+        assert u.setup(c, 'github') == 1 and not os.path.exists(c.way_file('github'))
+    monkeypatch.setattr(u.getpass, 'getpass', lambda _: ' good ')
+    assert u.setup(c, 'github') == 0 and '5000' in capsys.readouterr().out
+    assert c.load(c.way_file('github')) == {'token': 'good'} and not c.ways()       # not a way to get messages
+    if os.name == 'posix':
+        assert os.stat(c.way_file('github')).st_mode & 0o777 == 0o600
+    del web.asked[:]
+    c.look()
+    assert ('https://api.github.com/repos/weewx/weewx/releases/latest', 'Bearer good') in web.asked
 
 
 def test_setup_saves_only_what_works(tmp_path, monkeypatch, capsys):

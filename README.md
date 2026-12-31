@@ -101,6 +101,28 @@ name that Watcher suggests.
 `{{ trigger.json.title }}` and `{{ trigger.json.message }}`. Home Assistant accepts messages for a wrong id
 without saying so, so check that the test message arrives.
 
+## GitHub token
+
+Optional. GitHub allows 60 requests an hour from one internet address, shared by everything behind it, and
+Watcher uses at least one for each extension. With a token it allows 5000.
+
+Make one just for Watcher, so that you can remove it without affecting anything else. You need a free GitHub
+account.
+
+1. Open [New fine-grained personal access token](https://github.com/settings/personal-access-tokens/new). It is
+   also in GitHub's Settings, under Developer settings, Personal access tokens, Fine-grained tokens.
+2. Give it a name you will recognise, such as `weewx-watcher`, and choose when it expires.
+3. Under **Repository access**, choose **Public repositories**. Add nothing under **Permissions**. The token can
+   then only read what is already public, and cannot change anything.
+4. Click **Generate token** and copy it, as GitHub shows it only once.
+5. Paste it when this asks for it. It is not shown, and is saved only if GitHub accepts it:
+
+       sudo python3 /etc/weewx/bin/user/watcher.py --setup github
+
+There is no need to restart WeeWX. If the token expires, Watcher says so in the log and goes on without it.
+Make a new one and run the same command again. To stop using it, delete `watcher-github.json` from your
+database folder, and the token itself on GitHub.
+
 ## Errors
 
 Off by default. To get the errors that WeeWX and your extensions log, set up messages, set `enable = true`
@@ -175,7 +197,8 @@ you have changed.
 
 - Watcher contacts GitHub, the site of any `zip:` address, and what you set up for messages. Nothing about
   your station goes to GitHub.
-- Passwords and addresses for messages are in private files in your database folder, not in `weewx.conf`,
+- A GitHub token is sent to `api.github.com` only.
+- Passwords, tokens and addresses for messages are in private files in your database folder, not in `weewx.conf`,
   so they do not go along when you share that file.
 - An email password is never sent to another computer without encryption.
 - In error messages, passwords and keys from `weewx.conf`, and all of a web address after the site's name,
@@ -188,6 +211,7 @@ you have changed.
 |---|---|
 | `Could not check: ..., not known where it is published` | Add it under `[[extensions]]`, or to `ignore`. |
 | `Nothing is set up, or it needs sudo to read` | Run the command with `sudo`, or run `--setup` first. |
+| `too many requests for now` | Wait an hour, or use a [GitHub token](#github-token). |
 | No messages | Run `--test`, then look for `watcher` in the WeeWX log. |
 | Too many messages about one error | Add part of its text to `ignore` under `[[errors]]`. |
 | Messages about a sensor that often drops out | Give it longer under `[[[minutes]]]`. |

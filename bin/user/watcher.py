@@ -7,6 +7,7 @@ sends the errors WeeWX and its extensions log, and says when a sensor goes quiet
 
     python3 watcher.py                    check now and print the result
     python3 watcher.py --setup ntfy       set up messages: telegram, email, ntfy, discord or webhook
+    python3 watcher.py --setup github     use a GitHub token, for more requests an hour
     python3 watcher.py --test             send a test message by each that is set up
 
 Copyright (C) 2026 Thoreman. GPLv3, see LICENSE.
@@ -345,18 +346,50 @@ def installed(user_dir, config):
 
 # ---- what is published ------------------------------------------------------
 
+API = 'https://api.github.com/'
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     """A redirected message would arrive empty, and look delivered."""
     def redirect_request(self, *_):
         return None
 
 
+class KeepToken(urllib.request.HTTPRedirectHandler):
+    """A renamed repository redirects. The token goes along within the API only."""
+    def redirect_request(self, *args):
+        new = super().redirect_request(*args)
+        if new and not new.full_url.startswith(API):
+            new.remove_header('Authorization')
+        return new
+
+
 def fetch(url, data=None, headers=None):
-    """With headers it is a message to deliver, which is not redirected."""
+    """With headers it is a message to deliver, which is not redirected, or a
+    question to GitHub."""
     req = urllib.request.Request(url, data=data, headers=dict(headers or {}, **{'User-Agent': 'weewx-watcher'}))
-    go = urllib.request.build_opener(NoRedirect).open if headers else urllib.request.urlopen
+    go = urllib.request.build_opener(KeepToken if url.startswith(API) else NoRedirect).open if headers else urllib.request.urlopen
     with go(req, timeout=20) as r:
         return r.read(MAX_BYTES)
+
+
+def with_token(token, get=fetch):
+    """get, but asking GitHub's API with the token. Without it when GitHub refuses
+    it, as a token can expire and some owners do not allow them."""
+    refused = []
+
+    def ask_with(url, data=None):
+        if url.startswith(API) and not refused:
+            try:
+                return get(url, headers={'Authorization': 'Bearer ' + token})
+            except urllib.error.HTTPError as e:
+                if e.code == 401:
+                    refused.append(True)
+                    log.warning('GitHub refused the token, so it is not used. It may have expired. Run --setup github again.')
+                elif e.code not in (403, 429):
+                    raise
+        return get(url, data)
+    return ask_with
 
 
 def _maybe(get, url):
@@ -377,7 +410,7 @@ def latest(source, get=fetch):
         api, page = 'https://api.github.com/repos/' + where, 'https://github.com/' + where
         raw = 'https://raw.githubusercontent.com/%s/%%s/install.py' % where
         release = json.loads(_maybe(get, api + '/releases/latest') or b'{}')
-        # as git itself lists them: the API allows only 60 requests an hour
+        # as git itself lists them: without a token the API allows only 60 requests an hour
         refs = _maybe(get, page + '.git/info/refs?service=git-upload-pack') or b''
         tags = sorted(set(re.findall(r'refs/tags/([^\s^\0]+)', refs.decode('utf-8', 'replace'))))
         text = None if release else _maybe(get, raw % 'HEAD')
@@ -858,7 +891,8 @@ class Checker:
 
     def look(self):
         weewx = {'name': 'WeeWX', 'version': plain(self.weewx_version), 'source': WEEWX, 'used': True, 'note': None, 'about': 'The weather station software itself'}
-        return check([weewx] + installed(self.user_dir, self.config), self.get)
+        token = self.load(self.way_file('github')).get('token')
+        return check([weewx] + installed(self.user_dir, self.config), with_token(token, self.get) if token else self.get)
 
     def send(self, texts):
         """True when delivered, None when nothing is set up. When it arrives one
@@ -1390,9 +1424,30 @@ ASK = {'email': ask_email, 'ntfy': ask_ntfy, 'discord': ask_discord, 'webhook': 
 TEST = ['<b>Test message from WeeWX Watcher</b>\n\nWeeWX messages will arrive here.']
 
 
+def setup_github(checker):
+    print('On GitHub, open Settings, Developer settings, Personal access tokens, Fine-grained tokens,\n'
+          'and make one for public repositories only. It needs no other permissions.')
+    token = getpass.getpass('Token (not shown): ').strip()
+    if not re.fullmatch(r'\w+', token, re.A):
+        print('That is not a token. Nothing was saved.')
+        return 1
+    try:
+        answer = json.loads(checker.get(API + 'rate_limit', headers={'Authorization': 'Bearer ' + token}))
+        limit = answer['resources']['core']['limit']
+    except Exception as e:
+        refused = isinstance(e, urllib.error.HTTPError) and e.code == 401
+        print('That did not work: %s. Nothing was saved.' % ('GitHub does not accept this token' if refused else reason(e)))
+        return 1
+    checker.save(checker.way_file('github'), {'token': token})
+    print('The token is saved. GitHub allows %s requests an hour with it.' % limit)
+    return 0
+
+
 def setup(checker, name):
     if name == 'telegram':
         return setup_telegram(checker)
+    if name == 'github':
+        return setup_github(checker)
     conf = ASK[name](checker.config)
     try:
         WAYS[name](conf, TEST, checker.get)
@@ -1425,7 +1480,7 @@ def main():
     p = argparse.ArgumentParser(description='Says when WeeWX or an installed extension has a newer version.')
     p.add_argument('--config', default='/etc/weewx/weewx.conf' if os.path.exists('/etc/weewx/weewx.conf')
                    else os.path.expanduser('~/weewx-data/weewx.conf'))
-    p.add_argument('--setup', choices=list(WAYS), help='set up a way to get messages')
+    p.add_argument('--setup', choices=list(WAYS) + ['github'], help='set up a way to get messages, or a GitHub token for more requests')
     p.add_argument('--test', action='store_true', help='send a test message by each that is set up')
     p.add_argument('--telegram-setup', action='store_const', const='telegram', dest='setup', help=argparse.SUPPRESS)
     p.add_argument('--telegram-test', action='store_true', dest='test', help=argparse.SUPPRESS)
